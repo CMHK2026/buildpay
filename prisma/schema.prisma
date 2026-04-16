@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CONTRACTOR
+  CLIENT
+}
+
+enum JobStatus {
+  DRAFT
+  PENDING_PAYMENT
+  ACTIVE
+  COMPLETED
+  DISPUTED
+}
+
+enum MilestoneStatus {
+  PENDING
+  CONTRACTOR_COMPLETE
+  RELEASED
+}
+
+model User {
+  id              String         @id @default(cuid())
+  email           String         @unique
+  passwordHash    String
+  name            String?
+  role            Role
+  stripeAccountId String?
+  stripeOnboarded Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  jobsAsContractor Job[]         @relation("ContractorJobs")
+  jobsAsClient     Job[]         @relation("ClientJobs")
+  notifications    Notification[]
+}
+
+model Job {
+  id                    String     @id @default(cuid())
+  title                 String
+  description           String?
+  totalAmount           Int
+  currency              String     @default("aud")
+  status                JobStatus  @default(DRAFT)
+
+  contractorId          String
+  contractor            User       @relation("ContractorJobs", fields: [contractorId], references: [id])
+
+  clientEmail           String?
+  clientId              String?
+  client                User?      @relation("ClientJobs", fields: [clientId], references: [id])
+
+  stripePaymentIntentId String?    @unique
+  stripeChargeId        String?    @unique
+  stripeCustomerId      String?
+
+  amountDeposited       Int        @default(0)
+  amountReleased        Int        @default(0)
+  amountRefunded        Int        @default(0)
+
+  inviteToken           String?
+  inviteTokenExpiry     DateTime?
+
+  milestones            Milestone[]
+  notifications         Notification[]
+
+  createdAt             DateTime   @default(now())
+  updatedAt             DateTime   @updatedAt
+
+  @@index([contractorId])
+  @@index([clientId])
+  @@index([clientEmail])
+}
+
+model Milestone {
+  id               String          @id @default(cuid())
+  jobId            String
+  job              Job             @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  title            String
+  description      String?
+  amount           Int
+  order            Int
+  status           MilestoneStatus @default(PENDING)
+
+  completedAt      DateTime?
+  approvedAt       DateTime?
+  stripeTransferId String?         @unique
+
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  @@unique([jobId, order])
+  @@index([jobId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  jobId     String?
+  job       Job?     @relation(fields: [jobId], references: [id], onDelete: SetNull)
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId, read])
+}
